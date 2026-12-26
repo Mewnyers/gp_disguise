@@ -3,7 +3,9 @@ import shutil
 import struct
 import subprocess
 from pathlib import Path
-from typing import Optional, Tuple
+from typing import Optional, Tuple, Union
+
+from PIL import Image, ImageDraw, ImageFont
 
 from gp_disguise.config import Config
 
@@ -46,20 +48,80 @@ class MediaHider:
 
         # Create media file
         if self.config.is_video:
-            self._generate_video(output_file)
+            self._generate_video(output_file, input_file.name)
         else:
-            self._generate_image(output_file)
+            self._generate_image(output_file, input_file.name)
 
         # Append hidden data
         self._append_data(output_file, input_file)
 
         return output_file
 
-    def _generate_image(self, output_path: Path) -> None:
+    @staticmethod
+    def _filename_font(
+        filename: str, size: int
+    ) -> Union[ImageFont.FreeTypeFont, ImageFont.ImageFont]:
+        """Use a Japanese system font for names outside the ASCII range."""
+        if filename.isascii():
+            return ImageFont.load_default(size=size)
+
+        for font in (
+            "meiryo.ttc",
+            "YuGothM.ttc",
+            "msgothic.ttc",
+            "ヒラギノ角ゴシック W3.ttc",
+            "NotoSansCJK-Regular.ttc",
+            "NotoSansJP-Regular.ttf",
+            "NotoSansJP-VF.ttf",
+            "ipag.ttf",
+        ):
+            try:
+                return ImageFont.truetype(font, size)
+            except OSError:
+                continue
+        raise OSError("No Japanese font found. Install Noto Sans CJK JP to use --show-filename.")
+
+    def _render_filename(self, filename: str, width: int, height: int) -> Image.Image:
+        """Wrap the full name to the frame width and shrink it until it fits."""
+        image = Image.new("RGB", (width, height), self._generate_random_color())
+        draw = ImageDraw.Draw(image)
+        size = max(1, min(width // 14, height // 8))
+        while size > 0:
+            font = self._filename_font(filename, size)
+            lines = [""]
+            for char in filename:
+                if lines[-1] and font.getlength(lines[-1] + char) > width * 0.9:
+                    lines.append("")
+                lines[-1] += char
+
+            text = "\n".join(lines)
+            stroke = max(1, size // 16)
+            left, top, right, bottom = draw.multiline_textbbox(
+                (0, 0), text, font=font, align="center", stroke_width=stroke
+            )
+            if right - left <= width and bottom - top <= height:
+                origin = ((width - right - left) // 2, (height - bottom - top) // 2)
+                draw.multiline_text(
+                    origin,
+                    text,
+                    font=font,
+                    align="center",
+                    fill="white",
+                    stroke_width=stroke,
+                    stroke_fill="black",
+                )
+                return image
+            size = size * 4 // 5
+
+        raise ValueError("Frame too small to display the filename")
+
+    def _generate_image(self, output_path: Path, filename: str) -> None:
         """Generate a BMP image with random color."""
-        color = self._generate_random_color()
         width = self.config.image_width
         height = self.config.image_height
+        if self.config.show_filename:
+            self._render_filename(filename, width, height).save(output_path)
+            return
 
         # BMP Header
         file_size = 54 + (width * height * 3)  # header size + pixel data
@@ -81,6 +143,7 @@ class MediaHider:
         )
 
         # Pixel Data
+        color = self._generate_random_color()
         pixel_data = bytearray()
         for _ in range(height):
             for _ in range(width):
@@ -92,18 +155,33 @@ class MediaHider:
             f.write(dib_header)
             f.write(pixel_data)
 
-    def _generate_video(self, output_path: Path) -> None:
+    def _generate_video(self, output_path: Path, filename: str) -> None:
         """Generate an MP4 video with random color background."""
-        color = self._generate_random_color()
-        color_hex = self._rgb_to_hex(*color)
+        width = self.config.video_width
+        height = self.config.video_height
+        frame = None
+        if self.config.show_filename:
+            frame = self._render_filename(filename, width, height).tobytes()
+            source = [
+                "-f",
+                "rawvideo",
+                "-pixel_format",
+                "rgb24",
+                "-video_size",
+                f"{width}x{height}",
+                "-i",
+                "pipe:0",
+                "-vf",
+                "loop=loop=-1:size=1",
+            ]
+        else:
+            color_hex = self._rgb_to_hex(*self._generate_random_color())
+            source = ["-f", "lavfi", "-i", f"color={color_hex}:s={width}x{height}"]
 
         command = [
             "ffmpeg",
             "-y",  # Overwrite output file without asking
-            "-f",
-            "lavfi",  # Use lavfi format
-            "-i",
-            f"color={color_hex}:s={self.config.video_width}x{self.config.video_height}",
+            *source,
             "-t",
             str(self.config.video_duration),  # Duration
             "-pix_fmt",
@@ -111,7 +189,7 @@ class MediaHider:
             str(output_path),
         ]
 
-        subprocess.run(command, check=True, capture_output=True, text=True)
+        subprocess.run(command, input=frame, check=True, capture_output=True)
 
     def _append_data(self, media_file: Path, data_file: Path) -> None:
         """Append hidden data to the media file."""

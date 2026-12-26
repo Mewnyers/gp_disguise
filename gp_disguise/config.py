@@ -16,3 +16,4 @@ class Config:
     video_width: int = 1280
     video_height: int = 720
     video_duration: int = 1  # seconds
+    show_filename: bool = False

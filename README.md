@@ -17,7 +17,9 @@ pip install https://github.com/xob0t/gp_disguise/archive/refs/heads/main.zip
 ## Requirements
 
 - Python 3.9+
+- Pillow 10.1+ (installed automatically)
 - ffmpeg (for video generation)
+- For Japanese filenames with `--show-filename`, install a Japanese font such as Meiryo, Hiragino Sans, or Noto Sans CJK JP.
 
 ## Usage
 
@@ -29,6 +31,10 @@ gpd hide secret.txt
 
 # Hide multiple files as videos
 gpd hide -t video *.pdf
+
+# Make the original filename visible on the image or video
+gpd hide --show-filename "会議資料.pdf"
+gpd hide -t video --show-filename "会議資料.pdf"
 
 # Specify output directory
 gpd hide -o output/ document.docx
@@ -77,6 +83,7 @@ gpd extract -o recovered/ **/*.bmp **/*.mp4
 ### Hide command
 
 - `-t, --type`: Media type (`image` or `video`, default: `image`)
+- `--show-filename`: Draw the original filename (without its directory) on the media. Long names wrap and shrink to fit. Off by default.
 - `-o, --output`: Output file or directory
 - `-s, --separator`: Custom separator string (default: `FILE_DATA_BEGIN`)
 

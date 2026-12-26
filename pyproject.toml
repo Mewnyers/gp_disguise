@@ -3,7 +3,7 @@ name = "gp_disguise"
 version = "0.1.0"
 description = "Hide and extract data in media files"
 requires-python = ">=3.9"
-dependencies = []
+dependencies = ["Pillow>=10.1"]
 
 [project.scripts]
 gp_disguise = "gp_disguise.cli:main"

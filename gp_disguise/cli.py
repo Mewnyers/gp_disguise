@@ -12,6 +12,7 @@ def hide_command(args: argparse.Namespace) -> int:
     config = Config(
         is_video=(args.type == "video"),
         separator=args.separator.encode("utf-8"),
+        show_filename=args.show_filename,
     )
 
     hider = MediaHider(config)
@@ -142,6 +143,11 @@ Examples:
         choices=["image", "video"],
         default="image",
         help="Media type to create (default: image)",
+    )
+    hide_parser.add_argument(
+        "--show-filename",
+        action="store_true",
+        help="Draw the original filename on the image or video",
     )
     hide_parser.add_argument(
         "-o",
